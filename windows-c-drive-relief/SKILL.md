@@ -55,6 +55,31 @@ description: Move Windows temp files, dev caches and project folders off the C d
 
 可选：需要直接跑完整流程时用 `scripts/relocate-caches.ps1 -Drive D`。
 
+## 第 4 模块：把程序数据目录迁到其它盘（junction）
+
+适用场景：AI 工具、编辑器、聊天客户端把记录和日志堆在 `C:\Users\<用户>\AppData` 下，动辄几百 MB 且持续增长，而这类目录不受环境变量控制，只能整体搬迁后建目录联接。
+
+1. 先统计占用，定位真正的大头（不要整个 AppData 搬）：
+   ```powershell
+   Get-ChildItem "$env:APPDATA\<程序名>" -Directory -Force |
+     ForEach-Object { [pscustomobject]@{ 目录=$_.Name; MB=[math]::Round((Get-ChildItem $_.FullName -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum/1MB,1) } } |
+     Sort-Object MB -Descending
+   ```
+2. **必须先完全退出目标程序**，包括托盘和后台进程，用 `Get-Process` 确认没有残留。程序运行中迁移会锁文件、损坏聊天记录。
+3. 执行迁移脚本：
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\link-app-data.ps1 -Source "$env:APPDATA\Trae CN" -ProcessName "Trae CN"
+   ```
+   脚本顺序是「复制 → 校验文件数 → 原目录改名备份 → 建联接」，任一步失败都会还原，不会留下半成品。
+4. 重新打开程序，确认聊天记录、设置、插件都在，然后再让用户删除备份目录（建议先放几天）。
+5. 需要回滚：关闭程序，`cmd /c rmdir "<原路径>"` 删掉联接，再把 `<原路径>.bak-<时间戳>` 改回原名。
+
+注意事项：
+
+- 只对单个程序目录做联接，绝不对整个 `AppData`、`Roaming`、`Local` 做。
+- 程序升级一般不影响数据目录的联接，但若升级后数据异常，优先怀疑此处并按第 5 步回滚。
+- 迁移和程序运行互斥：无法在程序运行期间完成，必须由用户配合退出。
+
 ## 边界与禁止
 
 - 不要移动或删除 `C:\Windows`、`Program Files`、`ProgramData`、用户文档等系统或数据目录。
