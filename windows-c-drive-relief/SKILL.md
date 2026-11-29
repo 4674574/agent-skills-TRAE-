@@ -1,0 +1,72 @@
+---
+name: windows-c-drive-relief
+description: Move Windows temp files, dev caches and project folders off the C drive to free space. Use when asked to reduce C drive usage, migrate npm or pip caches, relocate TEMP/TMP, or put projects on another disk. Not for non-Windows systems or uninstalling apps.
+---
+
+# Windows C 盘空间迁移
+
+把能安全迁移的占用从 C 盘搬到其它盘，同时不破坏软件运行。按顺序执行，每步都要验证后再进入下一步。
+
+## 前置判断
+
+1. 列出磁盘并确认目标盘存在、空间充足：
+   ```powershell
+   Get-Volume | Where-Object {$_.DriveLetter} | Select-Object DriveLetter, FileSystemLabel, @{n='FreeGB';e={[math]::Round($_.SizeRemaining/1GB,1)}}
+   ```
+   目标盘剩余空间应大于「计划迁移量 + 20 GB」。
+2. 统计现状（不要凭空假设）：
+   ```powershell
+   "TEMP = $env:TEMP"
+   foreach ($p in @("$env:LOCALAPPDATA\npm-cache","$env:USERPROFILE\.cache\pip","$env:LOCALAPPDATA\pnpm")) {
+     if (Test-Path $p) { "{0}  {1} MB" -f $p, [math]::Round((Get-ChildItem $p -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum/1MB,1) }
+   }
+   ```
+3. 把迁移方案和预计释放空间告诉用户，得到确认后再动手。删除类操作必须单独确认。
+
+## 迁移步骤（默认目标盘 D:）
+
+1. 建目录：`D:\TraeWork`（项目）、`D:\TraeCache\temp`、`D:\TraeCache\npm`、`D:\TraeCache\pnpm`、`D:\TraeCache\pip`
+2. 迁移已有 npm 缓存（robocopy 退出码 1 表示「成功复制」，不是失败）：
+   ```powershell
+   robocopy "$env:LOCALAPPDATA\npm-cache" "D:\TraeCache\npm" /E /MOVE /NFL /NDL /NJH /NJS
+   ```
+3. 写用户级环境变量（不要用 setx /M 改系统级）：
+   ```powershell
+   setx TEMP "D:\TraeCache\temp"
+   setx TMP "D:\TraeCache\temp"
+   setx NPM_CONFIG_CACHE "D:\TraeCache\npm"
+   setx PIP_CACHE_DIR "D:\TraeCache\pip"
+   ```
+4. 若存在 pnpm：`pnpm config set store-dir "D:\TraeCache\pnpm"`
+5. 清理 C 盘旧临时文件，被占用的文件报错属正常，不要强删：
+   ```powershell
+   Get-ChildItem "$env:LOCALAPPDATA\Temp" -Force -ErrorAction SilentlyContinue |
+     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+   ```
+6. 验证（必须全部通过才算完成）：
+   ```powershell
+   foreach ($n in @("TEMP","TMP","NPM_CONFIG_CACHE","PIP_CACHE_DIR")) {
+     "{0} = {1}" -f $n, [Environment]::GetEnvironmentVariable($n,"User")
+   }
+   npm config get cache
+   ```
+   预期输出均指向目标盘；`npm config get cache` 返回迁移后的真实路径。
+7. 告知用户：环境变量只对新进程生效，需要重启对应软件（如 IDE/终端）后才真正落到新盘。
+
+可选：需要直接跑完整流程时用 `scripts/relocate-caches.ps1 -Drive D`。
+
+## 边界与禁止
+
+- 不要移动或删除 `C:\Windows`、`Program Files`、`ProgramData`、用户文档等系统或数据目录。
+- 不要改系统级 TEMP/TMP（`setx /M`），会影响所有账户和服务。
+- 不迁移已安装的软件本体，除非用户明确要求；那种情况优先重新安装到目标盘，而不是剪切目录。
+- 不删除报错无法删除的文件，也不要清空整个 Temp 目录里的子目录所有权。
+- 迁移前提醒用户保存正在编辑的内容；删除操作先确认再执行。
+
+## 常见坑
+
+- `setx` 写入注册表但当前进程不生效，验证时要用 `[Environment]::GetEnvironmentVariable(name,"User")` 而非 `$env:`。
+- Windows PowerShell 5 不支持三元表达式、`??`、`&&`、`||`，也不支持 `(if ...)` 作为表达式；脚本要写成 `if ($x) { ... } else { ... }`。
+- `setx` 的值会被截断为 1024 字符，路径不要拼接过长。
+- 迁移 npm 缓存时若有 node 进程占用会部分失败，先关闭相关终端再重试。
+- 用户目录含中文或空格时，路径必须加引号。
