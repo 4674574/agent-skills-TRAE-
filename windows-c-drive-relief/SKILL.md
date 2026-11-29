@@ -1,6 +1,10 @@
 ---
 name: windows-c-drive-relief
+display_name: C 盘瘦身 · 缓存与数据外迁
+display_name_en: C Drive Relief · Cache and Data Relocation
 description: Move Windows temp files, dev caches and project folders off the C drive to free space. Use when asked to reduce C drive usage, migrate npm or pip caches, relocate TEMP/TMP, or put projects on another disk. Not for non-Windows systems or uninstalling apps.
+description_zh: 把 Windows 的临时文件、开发缓存与项目目录从 C 盘迁到其它盘，释放空间。当用户要求清理 C 盘、迁移 npm 或 pip 缓存、修改 TEMP/TMP 位置、把项目放到其它磁盘，或把程序数据目录用联接搬迁时使用。不用于非 Windows 系统或卸载软件。
+version: 1.0.0
 ---
 
 # Windows C 盘空间迁移
